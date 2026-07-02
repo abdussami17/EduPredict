@@ -1,0 +1,72 @@
+services:
+  backend:
+    build: .
+    container_name: edupredict-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # Point the app at the in-cluster HDFS NameNode (overrides .env localhost default)
+      HDFS_HOST: namenode
+      HDFS_PORT: "9870"
+    depends_on:
+      - mongodb
+      - redis
+      - namenode
+      - datanode
+    volumes:
+      - .:/app
+    # Seed once (idempotent: skips when data already present) then start the API
+    command: sh -c "python -m app.utils.seeder && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  mongodb:
+    image: mongo:7
+    container_name: edupredict-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  redis:
+    image: redis:7
+    container_name: edupredict-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: edupredict-namenode
+    restart: unless-stopped
+    environment:
+      - CLUSTER_NAME=edupredict
+    env_file:
+      - hadoop.env
+    ports:
+      - "9870:9870"  # WebHDFS + NameNode UI
+      - "9000:9000"  # HDFS RPC
+    volumes:
+      - namenode_data:/hadoop/dfs/name
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: edupredict-datanode
+    restart: unless-stopped
+    env_file:
+      - hadoop.env
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870
+    ports:
+      - "9864:9864"  # DataNode HTTP (WebHDFS redirect target)
+    depends_on:
+      - namenode
+    volumes:
+      - datanode_data:/hadoop/dfs/data
+
+volumes:
+  mongo_data:
+  redis_data:
+  namenode_data:
+  datanode_data:
